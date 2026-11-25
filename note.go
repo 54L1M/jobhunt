@@ -53,11 +53,12 @@ func yamlString(s string) string {
 
 // renderNote writes the package as a vault note: frontmatter, plain title, a
 // Related section at the end. The properties after `created` are the columns
-// of the vault's "Job Hunt" base (the table of all postings).
+// of the vault's "Job Hunt" base (the table of all postings). `status` starts
+// as "new"; the user changes it by hand (applied, interview, ...).
 func renderNote(pkg *Package, url string, now time.Time) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "---\nmoc: \"[[00-Job Hunt]]\"\ncreated: %s\n", now.Format("2006-01-02"))
-	fmt.Fprintf(&b, "company: %s\nrole: %s\nfit: %d\nverdict: %s\nlocation: %s\nposting: %s\n---\n\n",
+	fmt.Fprintf(&b, "company: %s\nrole: %s\nfit: %d\nverdict: %s\nlocation: %s\nposting: %s\nstatus: \"new\"\n---\n\n",
 		yamlString(pkg.Company), yamlString(pkg.Title), pkg.FitScore, yamlString(strings.ToLower(pkg.Verdict)),
 		yamlString(pkg.Location), yamlString(url))
 	fmt.Fprintf(&b, "# %s\n\n", noteName(pkg))

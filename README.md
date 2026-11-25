@@ -38,6 +38,7 @@ All through the environment:
 | `JOBHUNT_DISCORD_CHANNEL` | channel ID |
 | `JOBHUNT_DISCORD_OWNER` | the only user ID the bot listens to |
 | `JOBHUNT_SCAN_MAX` | postings assessed per scan run (default 10) |
+| `JOBHUNT_SCAN_MIN_FIT` | the scan only posts fit scores at or above this (default 60) |
 | `JOBHUNT_MODEL`, `JOBHUNT_CLAUDE` | model override, path to the CLI |
 
 ## Development

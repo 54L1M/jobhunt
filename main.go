@@ -36,7 +36,8 @@ type Config struct {
 	OwnerID   string // the only Discord user the bot listens to
 	Poll      time.Duration
 
-	ScanMax int // postings assessed per scan run
+	ScanMax    int // postings assessed per scan run
+	ScanMinFit int // the scan stays silent about postings scoring below this
 }
 
 func env(key, fallback string) string {
@@ -56,16 +57,17 @@ func envInt(key string, fallback int) int {
 func loadConfig() Config {
 	notes := env("JOBHUNT_NOTES_DIR", ".")
 	return Config{
-		NotesDir:  notes,
-		CVPath:    env("JOBHUNT_CV", notes+"/CV.md"),
-		StateDir:  env("JOBHUNT_STATE_DIR", os.TempDir()),
-		ClaudeBin: env("JOBHUNT_CLAUDE", "claude"),
-		Model:     os.Getenv("JOBHUNT_MODEL"),
-		TokenFile: os.Getenv("JOBHUNT_DISCORD_TOKEN_FILE"),
-		ChannelID: os.Getenv("JOBHUNT_DISCORD_CHANNEL"),
-		OwnerID:   os.Getenv("JOBHUNT_DISCORD_OWNER"),
-		Poll:      5 * time.Second,
-		ScanMax:   envInt("JOBHUNT_SCAN_MAX", 10),
+		NotesDir:   notes,
+		CVPath:     env("JOBHUNT_CV", notes+"/CV.md"),
+		StateDir:   env("JOBHUNT_STATE_DIR", os.TempDir()),
+		ClaudeBin:  env("JOBHUNT_CLAUDE", "claude"),
+		Model:      os.Getenv("JOBHUNT_MODEL"),
+		TokenFile:  os.Getenv("JOBHUNT_DISCORD_TOKEN_FILE"),
+		ChannelID:  os.Getenv("JOBHUNT_DISCORD_CHANNEL"),
+		OwnerID:    os.Getenv("JOBHUNT_DISCORD_OWNER"),
+		Poll:       5 * time.Second,
+		ScanMax:    envInt("JOBHUNT_SCAN_MAX", 10),
+		ScanMinFit: envInt("JOBHUNT_SCAN_MIN_FIT", 60),
 	}
 }
 

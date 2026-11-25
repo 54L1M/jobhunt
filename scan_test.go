@@ -31,6 +31,17 @@ func TestWanted(t *testing.T) {
 		{"Android Software Engineer", "Amsterdam", false},
 		{"Software Engineer in Test", "Amsterdam", false},
 		{"Account Executive", "Amsterdam", false},
+		{"Senior Java Software Engineer - Payments", "Amsterdam", false},
+		{"Software Engineer (Java) - Screening Team", "Amsterdam", false},
+		{"Haskell Software Engineer - Creatives Team", "Utrecht", false},
+		{"Senior Software Engineer, C++", "Amsterdam", false},
+		{"C++ Software Engineer", "Amsterdam", false},
+		{"Backend Engineer (.NET)", "Amsterdam", false},
+		{"Software Engineer C#/Python", "Amsterdam", false},
+		{"Forward Deployed Engineer - full Stack", "Amsterdam", false},
+		{"Fullstack Engineer (JavaScript, Python)", "Amsterdam", true},
+		{"Software Engineer - Scalability", "Amsterdam", true},
+		{"Backend Engineer, Rubyists welcome", "Amsterdam", true},
 		{"Data Analyst", "Utrecht", false},
 	}
 	for _, tt := range tests {

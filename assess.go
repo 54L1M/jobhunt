@@ -25,6 +25,7 @@ type Package struct {
 	WorkMode         string   `json:"work_mode"`
 	Seniority        string   `json:"seniority"`
 	Salary           string   `json:"salary"`
+	SalarySuggestion string   `json:"salary_suggestion"`
 	PostingLanguage  string   `json:"posting_language"`
 	DutchRequirement string   `json:"dutch_requirement"`
 	LanguageBlocker  bool     `json:"language_blocker"`

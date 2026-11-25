@@ -1,0 +1,12 @@
+name: test
+on: [push]
+
+jobs:
+  test:
+    # The runner on the VPS: jobs run on the host with Go and gcc provided,
+    # so there is no setup-go step.
+    runs-on: native
+    steps:
+      - uses: actions/checkout@v4
+      - run: go vet ./...
+      - run: go test -race ./...

@@ -52,7 +52,7 @@ func (d *Discord) do(ctx context.Context, method, path, contentType string, body
 			return err
 		}
 		req.Header.Set("Authorization", "Bot "+d.Token)
-		req.Header.Set("User-Agent", "DiscordBot (https://git.54l1m.io, 0.1) jobhunt")
+		req.Header.Set("User-Agent", "DiscordBot (https://github.com/54L1M/jobhunt, 0.1) jobhunt")
 		if contentType != "" {
 			req.Header.Set("Content-Type", contentType)
 		}

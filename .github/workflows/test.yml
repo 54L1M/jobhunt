@@ -1,12 +1,13 @@
 name: test
-on: [push]
+on: [push, pull_request]
 
 jobs:
   test:
-    # The runner on the VPS: jobs run on the host with Go and gcc provided,
-    # so there is no setup-go step.
-    runs-on: native
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race ./...

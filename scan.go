@@ -45,21 +45,38 @@ func (s *Scanner) seenPath() string { return filepath.Join(s.cfg.StateDir, "seen
 // The totals and LastPosted are counted from seen.json, so they cover every
 // run so far.
 type Status struct {
-	LastScan      time.Time `json:"last_scan"`
-	OK            bool      `json:"ok"`
-	Error         string    `json:"error,omitempty"`
-	Feeds         int       `json:"feeds"`
-	FeedsFailed   []string  `json:"feeds_failed"`
-	Jobs          int       `json:"jobs"` // listings read from all feeds
-	Matches       int       `json:"matches"`
-	Posted        int       `json:"posted"`
-	DroppedLang   int       `json:"dropped_language"`
-	DroppedLowFit int       `json:"dropped_low_fit"`
-	Queued        int       `json:"queued"`
-	LastPosted    string    `json:"last_posted,omitempty"` // date, 2006-01-02
-	TotalPosted   int       `json:"total_posted"`
-	TotalDropped  int       `json:"total_dropped"`
-	TotalAssessed int       `json:"total_assessed"`
+	LastScan      time.Time  `json:"last_scan"`
+	OK            bool       `json:"ok"`
+	Error         string     `json:"error,omitempty"`
+	Feeds         int        `json:"feeds"`
+	FeedsFailed   []string   `json:"feeds_failed"`
+	Jobs          int        `json:"jobs"` // listings read from all feeds
+	Matches       int        `json:"matches"`
+	Posted        int        `json:"posted"`
+	DroppedLang   int        `json:"dropped_language"`
+	DroppedLowFit int        `json:"dropped_low_fit"`
+	Queued        int        `json:"queued"`
+	LastPosted    *time.Time `json:"last_posted,omitempty"`
+	TotalPosted   int        `json:"total_posted"`
+	TotalDropped  int        `json:"total_dropped"`
+	TotalAssessed int        `json:"total_assessed"`
+}
+
+// seenTime reads the time at the start of a seen.json value. Entries written
+// before the time of day was recorded only hold a date: those count as noon
+// that day, or as now if that is still ahead.
+func seenTime(stamp string, now time.Time) (time.Time, bool) {
+	if at, err := time.Parse(time.RFC3339, stamp); err == nil {
+		return at, true
+	}
+	day, err := time.ParseInLocation(time.DateOnly, stamp, now.Location())
+	if err != nil {
+		return time.Time{}, false
+	}
+	if at := day.Add(12 * time.Hour); at.Before(now) {
+		return at, true
+	}
+	return now, true
 }
 
 // writeStatus is best effort: a dashboard file must never fail a scan.
@@ -68,12 +85,14 @@ func (s *Scanner) writeStatus(st Status, seen map[string]string) {
 		return
 	}
 	for _, v := range seen {
-		day, outcome, _ := strings.Cut(v, " ")
+		stamp, outcome, _ := strings.Cut(v, " ")
 		st.TotalAssessed++
 		switch {
 		case outcome == "posted":
 			st.TotalPosted++
-			st.LastPosted = max(st.LastPosted, day)
+			if at, ok := seenTime(stamp, st.LastScan); ok && (st.LastPosted == nil || at.After(*st.LastPosted)) {
+				st.LastPosted = &at
+			}
 		case outcome == "language" || strings.HasPrefix(outcome, "low fit"):
 			st.TotalDropped++
 		}
@@ -202,7 +221,7 @@ func (s *Scanner) run(ctx context.Context) error {
 		if fit, ok := strings.CutPrefix(outcome, "low fit "); ok {
 			lowFit = append(lowFit, fmt.Sprintf("%s, %s (%s)", j.Company, j.Title, fit))
 		}
-		seen[j.Key] = s.now().Format(time.DateOnly) + " " + outcome
+		seen[j.Key] = s.now().UTC().Format(time.RFC3339) + " " + outcome
 		if err := s.saveSeen(seen); err != nil {
 			return fmt.Errorf("saving seen jobs: %w", err) // or the next run posts duplicates
 		}

@@ -425,13 +425,14 @@ func TestScanWritesStatus(t *testing.T) {
 		return st
 	}
 
+	posted := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC) // the fixture's clock
 	if err := f.run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	st := read()
 	if !st.OK || st.Feeds != 2 || len(st.FeedsFailed) != 1 || st.Jobs != 3 || st.Matches != 2 ||
 		st.Posted != 1 || st.DroppedLowFit != 1 || st.TotalPosted != 1 || st.TotalDropped != 1 ||
-		st.TotalAssessed != 2 || st.LastPosted != "2026-11-25" || st.LastScan.IsZero() {
+		st.TotalAssessed != 2 || st.LastPosted == nil || !st.LastPosted.Equal(posted) || st.LastScan.IsZero() {
 		t.Errorf("status after the first run = %+v", st)
 	}
 
@@ -441,7 +442,23 @@ func TestScanWritesStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	st = read()
-	if st.Matches != 0 || st.Posted != 0 || st.TotalPosted != 1 || st.LastPosted != "2026-11-25" || st.LastScan.Day() != 26 {
+	if st.Matches != 0 || st.Posted != 0 || st.TotalPosted != 1 || st.LastPosted == nil || !st.LastPosted.Equal(posted) || st.LastScan.Day() != 26 {
 		t.Errorf("status after a quiet run = %+v", st)
+	}
+}
+
+func TestSeenTime(t *testing.T) {
+	now := time.Date(2026, 12, 7, 11, 30, 0, 0, time.UTC)
+	for stamp, want := range map[string]time.Time{
+		"2026-12-07T10:19:42Z": time.Date(2026, 12, 7, 10, 19, 42, 0, time.UTC),
+		"2026-11-25":           time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC), // old entry: noon
+		"2026-12-07":           now,                                            // old entry from today: not in the future
+	} {
+		if got, ok := seenTime(stamp, now); !ok || !got.Equal(want) {
+			t.Errorf("seenTime(%q) = %v, %v, want %v", stamp, got, ok, want)
+		}
+	}
+	if _, ok := seenTime("garbage", now); ok {
+		t.Error("garbage should not parse")
 	}
 }

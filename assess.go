@@ -59,6 +59,35 @@ func around(s string, err error) string {
 	return strings.ToValidUTF8(s[max(0, at-120):min(len(s), at+60)], "")
 }
 
+// unmarshalPackage reads the object, and also one that closes too early:
+// Claude now and then writes a stray "}" between two keys, as in
+// {"verdict_reason":"..."},"cv_tweaks":[...]}. The keys after the stray brace
+// are read as the rest of the same object.
+func unmarshalPackage(s string, pkg *Package) error {
+	first := json.Unmarshal([]byte(s), pkg)
+	if first == nil {
+		return nil
+	}
+	var got Package
+	for range 5 { // more stray braces than this is not a slip, it is garbage
+		dec := json.NewDecoder(strings.NewReader(s))
+		if dec.Decode(&got) != nil {
+			return first
+		}
+		rest := strings.TrimSpace(s[dec.InputOffset():])
+		if rest == "" {
+			*pkg = got
+			return nil
+		}
+		rest, ok := strings.CutPrefix(rest, ",")
+		if !ok {
+			return first
+		}
+		s = "{" + rest
+	}
+	return first
+}
+
 // Assessor runs the claude CLI.
 type Assessor struct {
 	Config
@@ -94,7 +123,7 @@ func parsePackage(stdout []byte) (*Package, error) {
 		return nil, fmt.Errorf("no JSON object in claude's answer: %s", truncate(envelope.Result, 300))
 	}
 	var pkg Package
-	if err := json.Unmarshal([]byte(envelope.Result[start:end+1]), &pkg); err != nil {
+	if err := unmarshalPackage(envelope.Result[start:end+1], &pkg); err != nil {
 		return nil, fmt.Errorf("%w: %v, near %q", errBadAnswer, err, around(envelope.Result[start:end+1], err))
 	}
 	if strings.TrimSpace(pkg.Title) == "" {

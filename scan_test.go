@@ -306,6 +306,27 @@ func TestScanRun(t *testing.T) {
 		}
 	})
 
+	t.Run("an unreadable answer skips that job, not the run", func(t *testing.T) {
+		jobs := []Job{scanJob("1", "Backend Engineer"), scanJob("2", "Backend Engineer")}
+		f := newScanFixture(t, jobs, func(p Posting) (*Package, error) {
+			if strings.HasSuffix(p.URL, "/1") {
+				return nil, fmt.Errorf("%w: stray brace", errBadAnswer)
+			}
+			return okPackage(p)
+		})
+		if err := f.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		summary := f.posts[len(f.posts)-1]
+		if len(f.files) != 1 || !strings.Contains(summary, "send these by hand: Acme, Backend Engineer <https://acme.example/jobs/1>") {
+			t.Errorf("files %v, summary %q", f.files, summary)
+		}
+		f.assessed = nil
+		if err := f.run(t.Context()); err != nil || len(f.assessed) != 0 {
+			t.Errorf("err = %v, second run assessed %v again", err, f.assessed)
+		}
+	})
+
 	t.Run("quiet when there is nothing new", func(t *testing.T) {
 		f := newScanFixture(t, nil, okPackage)
 		f.sources = f.sources[:1] // no broken feed
@@ -329,8 +350,17 @@ func TestScanRun(t *testing.T) {
 }
 
 func TestParsePackageMalformedAnswer(t *testing.T) {
-	// What the first real scan hit: an object that closes early.
-	_, err := parsePackage([]byte(`{"is_error":false,"result":"{\"company\":\"Adyen\"}, \"title\":\"Engineer\"}"}`))
+	// What real scans hit: an object that closes early. The rest still counts.
+	pkg, err := parsePackage([]byte(`{"is_error":false,"result":"{\"company\":\"Adyen\"}, \"title\":\"Engineer\"}, \"fit_score\":70}"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Company != "Adyen" || pkg.Title != "Engineer" || pkg.FitScore != 70 {
+		t.Errorf("pkg = %+v, want all three keys read", pkg)
+	}
+
+	// Anything else that is not the object is a bad answer, worth one retry.
+	_, err = parsePackage([]byte(`{"is_error":false,"result":"{\"company\":\"Adyen\", \"title\": Engineer}"}`))
 	if !errors.Is(err, errBadAnswer) {
 		t.Fatalf("err = %v, want errBadAnswer so the assessment is retried", err)
 	}

@@ -202,7 +202,7 @@ func (s *Scanner) run(ctx context.Context) error {
 	jobs, failedFeeds, read := s.candidates(ctx, seen)
 
 	var posted, dropped int
-	var lowFit []string
+	var lowFit, unreadable []string
 	var stopped error
 	done := 0
 	for _, j := range jobs {
@@ -220,6 +220,9 @@ func (s *Scanner) run(ctx context.Context) error {
 		done++
 		if fit, ok := strings.CutPrefix(outcome, "low fit "); ok {
 			lowFit = append(lowFit, fmt.Sprintf("%s, %s (%s)", j.Company, j.Title, fit))
+		}
+		if outcome == "unreadable" {
+			unreadable = append(unreadable, fmt.Sprintf("%s, %s <%s>", j.Company, j.Title, j.URL))
 		}
 		seen[j.Key] = s.now().UTC().Format(time.RFC3339) + " " + outcome
 		if err := s.saveSeen(seen); err != nil {
@@ -250,6 +253,9 @@ func (s *Scanner) run(ctx context.Context) error {
 		posted, dropped, len(lowFit), s.cfg.ScanMinFit, len(jobs)-done)
 	if len(lowFit) > 0 {
 		line += "\nBelow the cutoff: " + strings.Join(lowFit, "; ") + "."
+	}
+	if len(unreadable) > 0 {
+		line += "\nClaude's answer was unreadable, send these by hand: " + strings.Join(unreadable, "; ") + "."
 	}
 	if len(failedFeeds) > 0 {
 		line += " Feeds that failed: " + strings.Join(failedFeeds, ", ") + "."
@@ -283,6 +289,11 @@ func (s *Scanner) handle(ctx context.Context, j Job) (string, error) {
 	switch {
 	case errors.Is(err, errNotAPosting):
 		return "not a posting", nil
+	case errors.Is(err, errBadAnswer):
+		// Claude works, it just garbled this one twice. Not a reason to stop
+		// the run, and retrying every run would block the queue behind it.
+		slog.Warn("unreadable answer, skipping", "company", j.Company, "title", j.Title, "err", err)
+		return "unreadable", nil
 	case err != nil:
 		return "", err
 	case pkg.LanguageBlocker:

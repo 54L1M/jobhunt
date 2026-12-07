@@ -18,31 +18,52 @@ type Source struct {
 	Company string
 	ATS     string // greenhouse, lever, ashby, recruitee, smartrecruiters
 	Slug    string
+	HQ      string // optional: stands in when the board only says "Headquarters"
 }
 
 // sources is the watch list. To add a company, find which ATS its careers
 // page uses and its board name there, then check with `jobhunt scan --dry-run`.
-// Booking.com has no public feed: send its links to the bot by hand.
+// Booking.com has no public feed: send its links to the bot by hand. Picnic's
+// feed only carries a few office roles; its engineering jobs are on its own
+// site (jobs.picnic.app), so send those by hand too.
 var sources = []Source{
-	{"Adyen", "greenhouse", "adyen"},
-	{"bol", "greenhouse", "bolcom"},
-	{"bunq", "recruitee", "bunq"},
-	{"Bynder", "ashby", "bynder"},
-	{"Catawiki", "greenhouse", "catawiki"},
-	{"Channable", "recruitee", "channable"},
-	{"Coolblue", "smartrecruiters", "coolblue"},
-	{"Crisp", "ashby", "crisp"},
-	{"Databricks", "greenhouse", "databricks"},
-	{"Datadog", "greenhouse", "datadog"},
-	{"DataSnipper", "ashby", "datasnipper"},
-	{"Flow Traders", "greenhouse", "flowtraders"},
-	{"GitLab", "greenhouse", "gitlab"},
-	{"IMC Trading", "greenhouse", "imc"},
-	{"Mendix", "lever", "mendix"},
-	{"Mollie", "ashby", "mollie"},
-	{"Optiver", "greenhouse", "optiverus"},
-	{"Picnic", "smartrecruiters", "picnic"},
-	{"Solvinity", "recruitee", "solvinity"},
+	{Company: "Adyen", ATS: "greenhouse", Slug: "adyen"},
+	{Company: "Algolia", ATS: "greenhouse", Slug: "algolia"},
+	{Company: "Bitvavo", ATS: "ashby", Slug: "bitvavo", HQ: "Amsterdam"},
+	{Company: "bol", ATS: "greenhouse", Slug: "bolcom"},
+	{Company: "bunq", ATS: "recruitee", Slug: "bunq"},
+	{Company: "Bynder", ATS: "ashby", Slug: "bynder"},
+	{Company: "Carbon Equity", ATS: "recruitee", Slug: "carbonequity"},
+	{Company: "Catawiki", ATS: "greenhouse", Slug: "catawiki"},
+	{Company: "Channable", ATS: "recruitee", Slug: "channable"},
+	{Company: "Coolblue", ATS: "smartrecruiters", Slug: "coolblue"},
+	{Company: "Crisp", ATS: "ashby", Slug: "crisp"},
+	{Company: "Databricks", ATS: "greenhouse", Slug: "databricks"},
+	{Company: "Datadog", ATS: "greenhouse", Slug: "datadog"},
+	{Company: "DataSnipper", ATS: "ashby", Slug: "datasnipper"},
+	{Company: "DEPT", ATS: "greenhouse", Slug: "dept"},
+	{Company: "Effectory", ATS: "recruitee", Slug: "effectory"},
+	{Company: "Elastic", ATS: "greenhouse", Slug: "elastic"},
+	{Company: "Flexport", ATS: "greenhouse", Slug: "flexport"},
+	{Company: "Flow Traders", ATS: "greenhouse", Slug: "flowtraders"},
+	{Company: "GitLab", ATS: "greenhouse", Slug: "gitlab"},
+	{Company: "Grafana Labs", ATS: "greenhouse", Slug: "grafanalabs"},
+	{Company: "Helloprint", ATS: "recruitee", Slug: "helloprint"},
+	{Company: "IMC Trading", ATS: "greenhouse", Slug: "imc"},
+	{Company: "Lightspeed", ATS: "ashby", Slug: "lightspeedhq"},
+	{Company: "Mendix", ATS: "lever", Slug: "mendix"},
+	{Company: "Mews", ATS: "greenhouse", Slug: "mewssystems"},
+	{Company: "Mollie", ATS: "ashby", Slug: "mollie"},
+	{Company: "Monumental", ATS: "ashby", Slug: "monumental"},
+	{Company: "Optiver", ATS: "greenhouse", Slug: "optiverus"},
+	{Company: "Picnic", ATS: "smartrecruiters", Slug: "picnic"},
+	{Company: "Polarsteps", ATS: "ashby", Slug: "polarsteps"},
+	{Company: "Snowflake", ATS: "ashby", Slug: "snowflake"},
+	{Company: "Solvinity", ATS: "recruitee", Slug: "solvinity"},
+	{Company: "SumUp", ATS: "greenhouse", Slug: "sumup"},
+	{Company: "Sympower", ATS: "recruitee", Slug: "sympower"},
+	{Company: "Travix", ATS: "greenhouse", Slug: "travix"},
+	{Company: "Vandebron", ATS: "recruitee", Slug: "vandebron"},
 }
 
 // Job is one listing from a feed. Text is filled from the feed when the feed
@@ -104,7 +125,7 @@ func feedURL(s Source) (string, error) {
 	case "recruitee":
 		return "https://" + s.Slug + ".recruitee.com/api/offers/", nil
 	case "smartrecruiters":
-		return "https://api.smartrecruiters.com/v1/companies/" + s.Slug + "/postings?limit=100", nil
+		return "https://api.smartrecruiters.com/v1/companies/" + s.Slug + "/postings?limit=" + strconv.Itoa(smartPageSize), nil
 	}
 	return "", fmt.Errorf("unknown ATS %q", s.ATS)
 }
@@ -138,6 +159,9 @@ func parseFeed(s Source, body []byte) ([]Job, error) {
 	add := func(id, title, location, url, text, detail string) {
 		if id == "" || title == "" {
 			return
+		}
+		if l := strings.TrimSpace(location); s.HQ != "" && (l == "" || strings.EqualFold(l, "Headquarters")) {
+			location = s.HQ
 		}
 		jobs = append(jobs, Job{
 			Key: s.ATS + ":" + s.Slug + ":" + id, Company: s.Company, Title: strings.TrimSpace(title),
@@ -298,17 +322,42 @@ func getJSON(ctx context.Context, client *http.Client, url string) ([]byte, erro
 	return body, nil
 }
 
+// SmartRecruiters hands out at most 100 postings per request; the rest come
+// with &offset=. smartMaxPages stops a board that never ends.
+const (
+	smartPageSize = 100
+	smartMaxPages = 20
+)
+
 // listJobs fetches and parses one company's feed.
 func listJobs(ctx context.Context, client *http.Client, s Source) ([]Job, error) {
 	u, err := feedURL(s)
 	if err != nil {
 		return nil, err
 	}
-	body, err := getJSON(ctx, client, u)
-	if err != nil {
-		return nil, err
+	if s.ATS != "smartrecruiters" {
+		body, err := getJSON(ctx, client, u)
+		if err != nil {
+			return nil, err
+		}
+		return parseFeed(s, body)
 	}
-	return parseFeed(s, body)
+	var jobs []Job
+	for page := range smartMaxPages {
+		body, err := getJSON(ctx, client, u+"&offset="+strconv.Itoa(page*smartPageSize))
+		if err != nil {
+			return nil, err
+		}
+		got, err := parseFeed(s, body)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, got...)
+		if len(got) < smartPageSize {
+			break
+		}
+	}
+	return jobs, nil
 }
 
 // jobText returns the description, fetching the detail document if the feed

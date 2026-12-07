@@ -25,11 +25,12 @@ import (
 
 // Config comes from the environment (set by the NixOS module).
 type Config struct {
-	NotesDir  string // the vault's "Job Hunt" folder
-	CVPath    string
-	StateDir  string
-	ClaudeBin string
-	Model     string // optional, empty means the CLI default
+	NotesDir   string // the vault's "Job Hunt" folder
+	CVPath     string
+	StateDir   string
+	StatusFile string // optional, see Status in scan.go
+	ClaudeBin  string
+	Model      string // optional, empty means the CLI default
 
 	TokenFile string
 	ChannelID string
@@ -60,6 +61,7 @@ func loadConfig() Config {
 		NotesDir:   notes,
 		CVPath:     env("JOBHUNT_CV", notes+"/CV.md"),
 		StateDir:   env("JOBHUNT_STATE_DIR", os.TempDir()),
+		StatusFile: os.Getenv("JOBHUNT_STATUS_FILE"),
 		ClaudeBin:  env("JOBHUNT_CLAUDE", "claude"),
 		Model:      os.Getenv("JOBHUNT_MODEL"),
 		TokenFile:  os.Getenv("JOBHUNT_DISCORD_TOKEN_FILE"),

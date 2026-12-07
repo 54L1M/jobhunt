@@ -34,6 +34,7 @@ All through the environment:
 | `JOBHUNT_NOTES_DIR` | folder the notes go into; the CV is `CV.md` in it |
 | `JOBHUNT_CV` | CV path, if it lives elsewhere |
 | `JOBHUNT_STATE_DIR` | cursor and seen jobs |
+| `JOBHUNT_STATUS_FILE` | optional: the scan writes a JSON summary of its last run here, for a dashboard |
 | `JOBHUNT_DISCORD_TOKEN_FILE` | file holding the bot token |
 | `JOBHUNT_DISCORD_CHANNEL` | channel ID |
 | `JOBHUNT_DISCORD_OWNER` | the only user ID the bot listens to |

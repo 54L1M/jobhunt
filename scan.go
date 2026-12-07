@@ -41,6 +41,58 @@ func newScanner(cfg Config, web *http.Client) *Scanner {
 
 func (s *Scanner) seenPath() string { return filepath.Join(s.cfg.StateDir, "seen.json") }
 
+// Status is what the last run did, written to cfg.StatusFile for a dashboard.
+// The totals and LastPosted are counted from seen.json, so they cover every
+// run so far.
+type Status struct {
+	LastScan      time.Time `json:"last_scan"`
+	OK            bool      `json:"ok"`
+	Error         string    `json:"error,omitempty"`
+	Feeds         int       `json:"feeds"`
+	FeedsFailed   []string  `json:"feeds_failed"`
+	Jobs          int       `json:"jobs"` // listings read from all feeds
+	Matches       int       `json:"matches"`
+	Posted        int       `json:"posted"`
+	DroppedLang   int       `json:"dropped_language"`
+	DroppedLowFit int       `json:"dropped_low_fit"`
+	Queued        int       `json:"queued"`
+	LastPosted    string    `json:"last_posted,omitempty"` // date, 2006-01-02
+	TotalPosted   int       `json:"total_posted"`
+	TotalDropped  int       `json:"total_dropped"`
+	TotalAssessed int       `json:"total_assessed"`
+}
+
+// writeStatus is best effort: a dashboard file must never fail a scan.
+func (s *Scanner) writeStatus(st Status, seen map[string]string) {
+	if s.cfg.StatusFile == "" {
+		return
+	}
+	for _, v := range seen {
+		day, outcome, _ := strings.Cut(v, " ")
+		st.TotalAssessed++
+		switch {
+		case outcome == "posted":
+			st.TotalPosted++
+			st.LastPosted = max(st.LastPosted, day)
+		case outcome == "language" || strings.HasPrefix(outcome, "low fit"):
+			st.TotalDropped++
+		}
+	}
+	if st.FeedsFailed == nil {
+		st.FeedsFailed = []string{}
+	}
+	raw, err := json.MarshalIndent(st, "", " ")
+	if err == nil {
+		tmp := s.cfg.StatusFile + ".tmp"
+		if err = os.WriteFile(tmp, raw, 0o644); err == nil {
+			err = os.Rename(tmp, s.cfg.StatusFile)
+		}
+	}
+	if err != nil {
+		slog.Warn("writing the status file failed", "err", err)
+	}
+}
+
 func (s *Scanner) loadSeen() (map[string]string, error) {
 	seen := map[string]string{}
 	raw, err := os.ReadFile(s.seenPath())
@@ -70,8 +122,8 @@ func (s *Scanner) saveSeen(seen map[string]string) error {
 }
 
 // candidates returns the unseen jobs that match the profile, and the feeds
-// that failed.
-func (s *Scanner) candidates(ctx context.Context, seen map[string]string) (jobs []Job, failed []string) {
+// that failed, and how many listings the feeds held in total.
+func (s *Scanner) candidates(ctx context.Context, seen map[string]string) (jobs []Job, failed []string, read int) {
 	for _, src := range s.sources {
 		all, err := s.list(ctx, src)
 		if err != nil {
@@ -80,6 +132,7 @@ func (s *Scanner) candidates(ctx context.Context, seen map[string]string) (jobs 
 			continue
 		}
 		n := 0
+		read += len(all)
 		for _, j := range all {
 			if _, done := seen[j.Key]; !done && wanted(j) {
 				jobs = append(jobs, j)
@@ -88,13 +141,13 @@ func (s *Scanner) candidates(ctx context.Context, seen map[string]string) (jobs 
 		}
 		slog.Info("feed read", "company", src.Company, "jobs", len(all), "new_matches", n)
 	}
-	return jobs, failed
+	return jobs, failed, read
 }
 
 func runScan(ctx context.Context, cfg Config, dryRun bool) error {
 	s := newScanner(cfg, newHTTPClient(false))
 	if dryRun {
-		jobs, failed := s.candidates(ctx, map[string]string{})
+		jobs, failed, _ := s.candidates(ctx, map[string]string{})
 		for _, j := range jobs {
 			fmt.Printf("%-13s %-60s %s\n", j.Company, truncateRunes(j.Title, 60), j.Location)
 		}
@@ -127,7 +180,7 @@ func (s *Scanner) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	jobs, failedFeeds := s.candidates(ctx, seen)
+	jobs, failedFeeds, read := s.candidates(ctx, seen)
 
 	var posted, dropped int
 	var lowFit []string
@@ -163,6 +216,14 @@ func (s *Scanner) run(ctx context.Context) error {
 
 	slog.Info("scan finished", "matches", len(jobs), "posted", posted, "dropped_language", dropped,
 		"dropped_low_fit", len(lowFit), "queued", len(jobs)-done)
+	st := Status{
+		LastScan: s.now(), OK: stopped == nil, Feeds: len(s.sources), FeedsFailed: failedFeeds, Jobs: read,
+		Matches: len(jobs), Posted: posted, DroppedLang: dropped, DroppedLowFit: len(lowFit), Queued: len(jobs) - done,
+	}
+	if stopped != nil {
+		st.Error = truncateRunes(stopped.Error(), 300)
+	}
+	s.writeStatus(st, seen)
 	if done == 0 && stopped == nil && len(failedFeeds) == 0 {
 		return nil // nothing new: stay quiet
 	}

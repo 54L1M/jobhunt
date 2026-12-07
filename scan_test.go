@@ -2,9 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -63,35 +69,35 @@ func TestParseFeed(t *testing.T) {
 	}{
 		{
 			name:     "greenhouse, escaped html and numeric id",
-			src:      Source{"Adyen", "greenhouse", "adyen"},
+			src:      Source{Company: "Adyen", ATS: "greenhouse", Slug: "adyen"},
 			body:     `{"jobs":[{"id":123,"title":"Backend Engineer","absolute_url":"https://careers.adyen.com/1","location":{"name":"Amsterdam"},"content":"&lt;p&gt;Build &amp;amp; run payments&lt;/p&gt;"}]}`,
 			want:     Job{Key: "greenhouse:adyen:123", Company: "Adyen", Title: "Backend Engineer", Location: "Amsterdam", URL: "https://careers.adyen.com/1"},
 			wantText: "Build & run payments",
 		},
 		{
 			name:     "lever, plain text plus lists",
-			src:      Source{"Mendix", "lever", "mendix"},
+			src:      Source{Company: "Mendix", ATS: "lever", Slug: "mendix"},
 			body:     `[{"id":"ab-1","text":"Software Engineer","hostedUrl":"https://jobs.lever.co/mendix/ab-1","categories":{"location":"Rotterdam"},"descriptionPlain":"About the role","lists":[{"text":"You have","content":"<li>Go experience</li>"}],"additionalPlain":"Perks"}]`,
 			want:     Job{Key: "lever:mendix:ab-1", Company: "Mendix", Title: "Software Engineer", Location: "Rotterdam", URL: "https://jobs.lever.co/mendix/ab-1"},
 			wantText: "Go experience",
 		},
 		{
 			name:     "ashby, unlisted jobs are skipped",
-			src:      Source{"Mollie", "ashby", "mollie"},
+			src:      Source{Company: "Mollie", ATS: "ashby", Slug: "mollie"},
 			body:     `{"jobs":[{"id":"hidden","title":"Secret","location":"Amsterdam","isListed":false},{"id":"u1","title":"Backend Engineer","location":"Amsterdam","jobUrl":"https://jobs.ashbyhq.com/mollie/u1","descriptionPlain":"Payments for everyone"}]}`,
 			want:     Job{Key: "ashby:mollie:u1", Company: "Mollie", Title: "Backend Engineer", Location: "Amsterdam", URL: "https://jobs.ashbyhq.com/mollie/u1"},
 			wantText: "Payments for everyone",
 		},
 		{
 			name:     "recruitee, description and requirements",
-			src:      Source{"bunq", "recruitee", "bunq"},
+			src:      Source{Company: "bunq", ATS: "recruitee", Slug: "bunq"},
 			body:     `{"offers":[{"id":77,"title":"Python Developer","city":"Amsterdam","country":"Netherlands","careers_url":"https://careers.bunq.com/o/py","description":"<p>The bank of the free</p>","requirements":"<ul><li>Python</li></ul>"}]}`,
 			want:     Job{Key: "recruitee:bunq:77", Company: "bunq", Title: "Python Developer", Location: "Amsterdam, Netherlands", URL: "https://careers.bunq.com/o/py"},
 			wantText: "Python",
 		},
 		{
 			name: "smartrecruiters, text comes from the detail document",
-			src:  Source{"Picnic", "smartrecruiters", "picnic"},
+			src:  Source{Company: "Picnic", ATS: "smartrecruiters", Slug: "picnic"},
 			body: `{"content":[{"id":"744","name":"Backend Engineer","location":{"city":"Eindhoven","country":"nl"}}]}`,
 			want: Job{Key: "smartrecruiters:picnic:744", Company: "Picnic", Title: "Backend Engineer", Location: "Eindhoven, NL",
 				URL: "https://jobs.smartrecruiters.com/picnic/744", DetailURL: "https://api.smartrecruiters.com/v1/companies/picnic/postings/744"},
@@ -120,10 +126,10 @@ func TestParseFeed(t *testing.T) {
 		})
 	}
 
-	if _, err := parseFeed(Source{"X", "greenhouse", "x"}, []byte("<html>blocked</html>")); err == nil {
+	if _, err := parseFeed(Source{Company: "X", ATS: "greenhouse", Slug: "x"}, []byte("<html>blocked</html>")); err == nil {
 		t.Error("a non-JSON feed must be an error")
 	}
-	if _, err := parseFeed(Source{"X", "workday", "x"}, []byte("{}")); err == nil {
+	if _, err := parseFeed(Source{Company: "X", ATS: "workday", Slug: "x"}, []byte("{}")); err == nil {
 		t.Error("an unknown ATS must be an error")
 	}
 }
@@ -151,7 +157,7 @@ func newScanFixture(t *testing.T, jobs []Job, assess func(Posting) (*Package, er
 	f := &scanFixture{}
 	f.Scanner = &Scanner{
 		cfg:     Config{NotesDir: t.TempDir(), StateDir: t.TempDir(), ScanMax: 10, ScanMinFit: 60},
-		sources: []Source{{"Acme", "greenhouse", "acme"}, {"Broken", "greenhouse", "broken"}},
+		sources: []Source{{Company: "Acme", ATS: "greenhouse", Slug: "acme"}, {Company: "Broken", ATS: "greenhouse", Slug: "broken"}},
 		list: func(_ context.Context, s Source) ([]Job, error) {
 			if s.Slug == "broken" {
 				return nil, errors.New("HTTP 500")
@@ -337,5 +343,105 @@ func TestYAMLString(t *testing.T) {
 	// A hostile or just odd title must stay one quoted scalar in the frontmatter.
 	if got, want := yamlString("Engineer: \"Core\"\n---\nfit: 100"), `"Engineer: \"Core\" --- fit: 100"`; got != want {
 		t.Errorf("yamlString = %s, want %s", got, want)
+	}
+}
+
+func TestParseFeedHeadquarters(t *testing.T) {
+	src := Source{Company: "Bitvavo", ATS: "ashby", Slug: "bitvavo", HQ: "Amsterdam"}
+	body := `{"jobs":[{"id":"a","title":"Backend Engineer","location":"Headquarters"},{"id":"b","title":"Backend Engineer","location":"Cyprus"}]}`
+	jobs, err := parseFeed(src, []byte(body))
+	if err != nil || len(jobs) != 2 {
+		t.Fatalf("jobs %v, err %v", jobs, err)
+	}
+	if jobs[0].Location != "Amsterdam" || jobs[1].Location != "Cyprus" {
+		t.Errorf("locations = %q and %q, want Amsterdam and Cyprus", jobs[0].Location, jobs[1].Location)
+	}
+	if !wanted(jobs[0]) || wanted(jobs[1]) {
+		t.Error("only the headquarters job should pass the filter")
+	}
+}
+
+func TestListJobsPagesSmartRecruiters(t *testing.T) {
+	const total = 230
+	var offsets []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		offsets = append(offsets, r.URL.Query().Get("offset"))
+		off, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		var items []string
+		for i := off; i < min(off+smartPageSize, total); i++ {
+			items = append(items, fmt.Sprintf(`{"id":"%d","name":"Backend Engineer","location":{"city":"Rotterdam","country":"nl"}}`, i))
+		}
+		fmt.Fprintf(w, `{"totalFound":%d,"content":[%s]}`, total, strings.Join(items, ","))
+	}))
+	defer srv.Close()
+
+	client := srv.Client()
+	client.Transport = rewriteHost{to: srv.URL, next: http.DefaultTransport}
+	jobs, err := listJobs(t.Context(), client, Source{Company: "Coolblue", ATS: "smartrecruiters", Slug: "coolblue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != total || strings.Join(offsets, ",") != "0,100,200" {
+		t.Errorf("got %d jobs from offsets %v, want %d from 0,100,200", len(jobs), offsets, total)
+	}
+}
+
+// rewriteHost sends every request to the test server, whatever host it names.
+type rewriteHost struct {
+	to   string
+	next http.RoundTripper
+}
+
+func (rw rewriteHost) RoundTrip(r *http.Request) (*http.Response, error) {
+	u, err := url.Parse(rw.to)
+	if err != nil {
+		return nil, err
+	}
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = u.Scheme, u.Host
+	return rw.next.RoundTrip(r)
+}
+
+func TestScanWritesStatus(t *testing.T) {
+	jobs := []Job{scanJob("1", "Backend Engineer"), scanJob("2", "Software Engineer"), scanJob("3", "Account Executive")}
+	f := newScanFixture(t, jobs, func(p Posting) (*Package, error) {
+		pkg, _ := okPackage(p)
+		if strings.HasSuffix(p.URL, "/2") {
+			pkg.FitScore = 40
+		}
+		return pkg, nil
+	})
+	f.cfg.StatusFile = filepath.Join(t.TempDir(), "status.json")
+	read := func() Status {
+		t.Helper()
+		raw, err := os.ReadFile(f.cfg.StatusFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var st Status
+		if err := json.Unmarshal(raw, &st); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+
+	if err := f.run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	st := read()
+	if !st.OK || st.Feeds != 2 || len(st.FeedsFailed) != 1 || st.Jobs != 3 || st.Matches != 2 ||
+		st.Posted != 1 || st.DroppedLowFit != 1 || st.TotalPosted != 1 || st.TotalDropped != 1 ||
+		st.TotalAssessed != 2 || st.LastPosted != "2026-11-25" || st.LastScan.IsZero() {
+		t.Errorf("status after the first run = %+v", st)
+	}
+
+	// A quiet run still writes the file, and the totals carry over.
+	f.now = func() time.Time { return time.Date(2026, 11, 26, 7, 0, 0, 0, time.UTC) }
+	if err := f.run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	st = read()
+	if st.Matches != 0 || st.Posted != 0 || st.TotalPosted != 1 || st.LastPosted != "2026-11-25" || st.LastScan.Day() != 26 {
+		t.Errorf("status after a quiet run = %+v", st)
 	}
 }
